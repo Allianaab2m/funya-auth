@@ -1,0 +1,21 @@
+import Std.Http.Request.{Request, Get, Delete}
+import Main
+
+fn delete_with(token: String) -> Int {
+  request = Request.new(Delete, "http://localhost/apps/1")
+    |> Request.add_header("authorization", "Bearer #{token}")
+  Main.app(request).status
+}
+
+@test
+fn ping_is_open() {
+  assert Main.app(Request.new(Get, "http://localhost/ping")).status == 200
+}
+
+@test
+fn only_the_owner_deletes() {
+  assert Main.app(Request.new(Delete, "http://localhost/apps/1")).status == 401
+  assert delete_with("guess") == 401
+  assert delete_with("bob-token") == 403
+  assert delete_with("alice-token") == 204
+}

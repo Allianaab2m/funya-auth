@@ -1,0 +1,34 @@
+# The example of the README: `emela run`. Inside the package the root module is `Lib`.
+
+import Std.Console.{Console, SystemConsole}
+import Lib.{ActingAs, Allow, Authorized, Decision, Deny, Forbidden, Granted}
+
+type User(name: String)
+type App(id: Int, owner: String)
+type DeleteApp(app: App)
+
+fn owner_only(user: User, action: DeleteApp) -> Decision {
+  if user.name == action.app.owner { Allow } else { Deny(reason: "not the owner") }
+}
+
+fn delete_app() -> String uses { Granted[DeleteApp] } {
+  granted <- Granted[DeleteApp]
+  "deleted #{granted.action().app.id}"
+}
+
+fn try_delete(name: String) -> String {
+  app = App(id: 1, owner: "alice")
+  {
+    with ActingAs(User(name:)) {
+      with Authorized(DeleteApp(app:), owner_only) { delete_app() }
+    }
+  } escape { Forbidden(reason:) -> "forbidden: #{reason}" }
+}
+
+fn main() {
+  with SystemConsole {
+    console <- Console
+    console.print_line(try_delete("alice")) # deleted 1
+    console.print_line(try_delete("bob")) # forbidden: not the owner
+  }
+}

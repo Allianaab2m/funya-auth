@@ -1,0 +1,132 @@
+import Std.Http.Request.{Request, Get}
+import Redacted.{Redacted}
+import Redacted
+import Lib.{
+  ActingAs,
+  Allow,
+  AssumeGranted,
+  Authenticator,
+  Authorized,
+  BearerToken,
+  Credential,
+  Decision,
+  Deny,
+  Forbidden,
+  Granted,
+  Identity,
+  LoggedIn,
+  Unauthenticated,
+  Visitor,
+}
+
+type User(name: String)
+type App(id: Int, owner: String)
+type DeleteApp(app: App)
+
+## The token `user:<name>` is valid.
+handler NameToken: Authenticator[User] {
+  fn authenticate(token) {
+    String.split(Redacted.reveal(token), ":") match {
+      ["user", name] -> Some(User(name:))
+      _              -> None
+    }
+  }
+}
+
+fn owner_only(user: User, action: DeleteApp) -> Decision {
+  if user.name == action.app.owner { Allow } else { Deny(reason: "not the owner") }
+}
+
+fn whoami() -> String uses { Identity[User] } {
+  me <- Identity[User]
+  me.user().name
+}
+
+fn greeting() -> String uses { Identity[Option[User]] } {
+  me <- Identity[Option[User]]
+  me.user() |> Option.map(|u| u.name) |> Option.or("guest")
+}
+
+fn delete_app() -> Int uses { Granted[DeleteApp] } {
+  granted <- Granted[DeleteApp]
+  granted.action().app.id
+}
+
+fn anonymous() -> Request { Request.new(Get, "http://localhost/") }
+
+fn with_header(value: String) -> Request {
+  anonymous() |> Request.add_header("authorization", value)
+}
+
+fn login(request: Request) -> String {
+  with NameToken, BearerToken(request) {
+    (with LoggedIn() { whoami() }) escape { Unauthenticated -> "401" }
+  }
+}
+
+fn visit(request: Request) -> String {
+  with NameToken, BearerToken(request) {
+    with Visitor() { greeting() }
+  }
+}
+
+fn token_of(request: Request) -> Option[String] {
+  with BearerToken(request) {
+    credential <- Credential
+    credential.token() |> Option.map(Redacted.reveal)
+  }
+}
+
+fn delete_as(name: String) -> String {
+  {
+    with ActingAs(User(name:)) {
+      with Authorized(DeleteApp(app: App(id: 3, owner: "alice")), owner_only) {
+        "deleted #{delete_app()}"
+      }
+    }
+  } escape { Forbidden(reason:) -> reason }
+}
+
+@test
+fn logged_in_needs_a_valid_token() {
+  assert login(with_header("Bearer user:alice")) == "alice"
+  assert login(with_header("Bearer nobody")) == "401"
+  assert login(anonymous()) == "401"
+}
+
+@test
+fn a_visitor_may_be_anonymous() {
+  assert visit(with_header("Bearer user:alice")) == "alice"
+  assert visit(with_header("Bearer nobody")) == "guest"
+  assert visit(anonymous()) == "guest"
+}
+
+@test
+fn bearer_reads_only_the_bearer_scheme() {
+  assert token_of(with_header("Bearer abc")) == Some("abc")
+  assert token_of(with_header("bearer abc")) == Some("abc")
+  assert token_of(with_header("Basic abc")) == None
+  assert token_of(with_header("Bearer ")) == None
+  assert token_of(with_header("Bearer")) == None
+  assert token_of(with_header("Bearer a b")) == None
+}
+
+@test
+fn a_token_is_not_shown() {
+  with BearerToken(with_header("Bearer secret")) {
+    credential <- Credential
+    assert !String.contains(inspect(credential.token()), "secret")
+  }
+}
+
+@test
+fn the_policy_decides() {
+  assert delete_as("alice") == "deleted 3"
+  assert delete_as("bob") == "not the owner"
+}
+
+@test
+fn a_use_case_is_tested_without_the_policy() {
+  deleted = with AssumeGranted(DeleteApp(app: App(id: 9, owner: "alice"))) { delete_app() }
+  assert deleted == 9
+}

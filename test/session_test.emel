@@ -1,0 +1,86 @@
+import Std.Clock.{TestClock}
+import Std.Duration
+import Std.Instant.{Instant}
+import Std.Map.{Map}
+import Std.Random.{Random}
+import Std.State.{State}
+import Redacted.{Redacted}
+import Redacted
+import Lib.{Authenticator}
+import Session.{MemorySessions, Sessions}
+import Session
+
+type User(name: String)
+
+## Counts up from -1, so the first word is all ones.
+handler Counting: Random {
+  fn int() {
+    state <- State[Int]
+    state.update(|n| n + 1)
+    state.get() - 2
+  }
+
+  fn float() { 0.0 }
+}
+
+fn at(ms: Int) -> Instant { Instant.from_unix_milliseconds(Int64.from_int(ms)) }
+
+fn who(token: Redacted[String]) -> String uses { Authenticator[User] } {
+  authenticator <- Authenticator[User]
+  authenticator.authenticate(token) |> Option.map(|u| u.name) |> Option.or("nobody")
+}
+
+@test
+fn a_session_ends_at_its_expiry() {
+  with (
+    State(at(0)),
+    TestClock,
+    State(0),
+    Counting,
+    State(Map.empty()),
+    MemorySessions[User],
+    Sessions[User],
+  ) {
+    token = Session.start(User(name: "alice"), Duration.seconds(Int64.from_int(10)))
+    time <- State[Instant]
+    assert who(token) == "alice"
+    time.set(at(9999))
+    assert who(token) == "alice"
+    time.set(at(10000))
+    assert who(token) == "nobody"
+  }
+}
+
+@test
+fn end_ends_only_that_session() {
+  with (
+    State(at(0)),
+    TestClock,
+    State(0),
+    Counting,
+    State(Map.empty()),
+    MemorySessions[User],
+    Sessions[User],
+  ) {
+    ttl = Duration.seconds(Int64.from_int(10))
+    alice = Session.start(User(name: "alice"), ttl)
+    bob = Session.start(User(name: "bob"), ttl)
+    Session.end(alice)
+    assert who(alice) == "nobody"
+    assert who(bob) == "bob"
+    assert who(Redacted.make("unknown")) == "nobody"
+  }
+}
+
+@test
+fn the_store_gets_the_digest_and_not_the_token() {
+  with State(at(0)), TestClock, State(0), Counting, State(Map.empty()), MemorySessions[User] {
+    token = Session.start(User(name: "alice"), Duration.seconds(Int64.from_int(10)))
+    text = Redacted.reveal(token)
+    assert String.length(text) == 64
+    assert String.starts_with(text, "ffffffff0000000000000001")
+    sessions <- State[Map[String, Session.Session[User]]]
+    assert !Map.contains(sessions.get(), text)
+    assert Map.size(sessions.get()) == 1
+  }
+}

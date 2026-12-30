@@ -1,0 +1,115 @@
+# Authentication and authorization as effects.
+#
+# A function that needs a known user has `uses { Identity[User] }`, and one that needs permission
+# has `uses { Granted[DeleteApp] }`. `LoggedIn` and `Authorized` open them after the check, so
+# code that skips the check does not compile.
+#
+# This guards against forgetting, not against hostile code: any module can write its own handler
+# of these effects.
+
+import Std.Http.Request.{Request}
+import Redacted.{Redacted}
+import Redacted
+
+## Who is calling. A function with `uses { Identity[User] }` runs only for a known user.
+pub effect Identity[U] {
+  fn user() -> U
+}
+
+## The token that the caller presented, not checked yet.
+pub effect Credential {
+  fn token() -> Option[Redacted[String]]
+}
+
+## Turns a token into a user. `None` if the token is not valid.
+pub effect Authenticator[U] {
+  suspend fn authenticate(token: Redacted[String]) -> Option[U]
+}
+
+## The action that was allowed. The function that performs it takes its target from here.
+pub effect Granted[A] {
+  fn action() -> A
+}
+
+## No token, or one that is not valid.
+pub error Unauthenticated derive Show
+
+## The policy denied the action. `reason` is what the policy gave.
+pub error Forbidden(reason: String) derive Show
+
+## What a policy, a pure function from the user and the action, answers.
+pub enum Decision {
+  Allow
+  Deny(reason: String)
+}
+  derive Eq, Show
+
+## Opens Identity for the caller, or fails.
+pub handler LoggedIn[U](user: U): Identity[U] {
+  init {
+    credential <- Credential
+    authenticator <- Authenticator[U]
+    token = credential.token() |> Option.or_fail(Unauthenticated)
+    Self(user: authenticator.authenticate(token) |> Option.or_fail(Unauthenticated))
+  }
+
+  fn user() { self.user }
+}
+
+## Opens Identity for a caller that may be anonymous. A token that is not valid counts as none.
+pub handler Visitor[U](user: Option[U]): Identity[Option[U]] {
+  init {
+    credential <- Credential
+    authenticator <- Authenticator[U]
+    Self(user: credential.token() |> Option.and_then(|token| authenticator.authenticate(token)))
+  }
+
+  fn user() { self.user }
+}
+
+## Opens Granted if `policy` allows the current user to do `action`, or fails.
+pub handler Authorized[U, A](action: A, policy: fn(U, A) -> Decision): Granted[A] {
+  init(action: A, policy: fn(U, A) -> Decision) {
+    identity <- Identity[U]
+    policy(identity.user(), action) match {
+      Allow         -> Self(action:, policy:)
+      Deny(reason:) -> fail Forbidden(reason:)
+    }
+  }
+
+  fn action() { self.action }
+}
+
+## Identity of a given user, for tests and jobs.
+pub handler ActingAs[U](user: U): Identity[U] {
+  init(user: U) { Self(user:) }
+
+  fn user() { self.user }
+}
+
+## Granted without a check, for tests.
+pub handler AssumeGranted[A](action: A): Granted[A] {
+  init(action: A) { Self(action:) }
+
+  fn action() { self.action }
+}
+
+## The token of `authorization: Bearer <token>`.
+pub handler BearerToken(value: Option[Redacted[String]]): Credential {
+  init(request: Request) {
+    Self(value: Request.header(request, "authorization") |> Option.and_then(bearer))
+  }
+
+  fn token() { self.value }
+}
+
+fn bearer(value: String) -> Option[Redacted[String]] {
+  String.split(value, " ") match {
+    [scheme, token] -> if String.to_ascii_lowercase(scheme) == "bearer" && token != "" {
+      Some(Redacted.make(token))
+    } else {
+      None
+    }
+    _ -> None
+  }
+}

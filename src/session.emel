@@ -1,0 +1,90 @@
+# Sessions on the server: random tokens, stored only as digests.
+
+import Std.Bytes.{Bytes}
+import Std.Clock.{Clock}
+import Std.Duration.{Duration}
+import Std.Instant.{Instant}
+import Std.Random.{Random}
+import Std.Map.{Map}
+import Std.State.{State}
+import Hash
+import Redacted.{Redacted}
+import Redacted
+import Lib.{Authenticator}
+
+## A login of `user`, valid before `expires_at`.
+pub type Session[U](user: U, expires_at: Instant)
+
+## Where sessions are kept, by the digest of the token.
+pub effect SessionStore[U] {
+  suspend fn save(digest: String, session: Session[U]) -> ()
+  suspend fn find(digest: String) -> Option[Session[U]]
+  suspend fn delete(digest: String) -> ()
+}
+
+## Starts a session for `user` and returns its token.
+pub fn start[U](user: U, ttl: Duration) -> Redacted[String]
+  uses { SessionStore[U], Clock, Random } {
+  store <- SessionStore[U]
+  clock <- Clock
+  token = new_token()
+  store.save(digest(token), Session(user:, expires_at: Instant.add(clock.now(), ttl)))
+  token
+}
+
+## Ends the session of `token`.
+pub fn end[U](token: Redacted[String]) -> () uses { SessionStore[U] } {
+  store <- SessionStore[U]
+  store.delete(digest(token))
+}
+
+## Authenticates with the sessions of `SessionStore[U]`. An expired session is not valid; removing
+## its row is up to the store.
+pub handler Sessions[U]: Authenticator[U] {
+  fn authenticate(token) {
+    store <- SessionStore[U]
+    clock <- Clock
+    now = clock.now()
+    store.find(digest(token)) match {
+      Some(session) -> if now < session.expires_at { Some(session.user) } else { None }
+      None          -> None
+    }
+  }
+}
+
+## Keeps the sessions in `State`, for tests.
+pub handler MemorySessions[U]: SessionStore[U] {
+  fn save(digest, session) {
+    state <- State[Map[String, Session[U]]]
+    state.update(|m| Map.insert(m, digest, session))
+  }
+
+  fn find(digest) {
+    state <- State[Map[String, Session[U]]]
+    Map.get(state.get(), digest)
+  }
+
+  fn delete(digest) {
+    state <- State[Map[String, Session[U]]]
+    state.update(|m| Map.remove(m, digest))
+  }
+}
+
+fn digest(token: Redacted[String]) -> String {
+  Redacted.reveal(token) |> Bytes.encode_utf8 |> Hash.sha256 |> Bytes.to_hex
+}
+
+## 256 random bits in hex. SystemRandom is cryptographically secure.
+fn new_token() -> Redacted[String] uses { Random } {
+  random <- Random
+  bytes = List.range(0, 8)
+    |> List.flat_map(|_| {
+      n = random.int()
+      [24, 16, 8, 0] |> List.map(|s| Int.shift_right_unsigned(n, s) |> Int.bit_and(255))
+    })
+    |> Bytes.from_list
+  bytes match {
+    Some(b) -> Redacted.make(Bytes.to_hex(b))
+    None    -> panic("a masked byte is out of range")
+  }
+}

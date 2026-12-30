@@ -1,0 +1,104 @@
+# An HTTP API with quince. `/ping` is open to everyone, and an app can be deleted only by its owner.
+
+import Std.Dynamic.{Decode, Encode}
+import Std.Http
+import Std.Http.Request.{Request}
+import Std.Http.Response.{Response}
+import Std.Shape.{Shaped}
+import Quince.{Api, HttpError}
+import Quince
+import Redacted
+import Funya.{
+  Allow,
+  Authenticator,
+  Authorized,
+  BearerToken,
+  Credential,
+  Decision,
+  Deny,
+  Forbidden,
+  Granted,
+  LoggedIn,
+  Unauthenticated,
+}
+
+type User(name: String)
+
+type App(id: String, owner: String)
+
+type DeleteApp(app: App)
+
+effect Apps {
+  fn find(id: String) -> App
+  fn delete(id: String) -> ()
+}
+
+# The policy
+
+fn owner_only(user: User, action: DeleteApp) -> Decision {
+  if user.name == action.app.owner { Allow } else { Deny(reason: "not the owner") }
+}
+
+# The use case. It cannot be called without a grant, and deletes the app of the grant.
+
+fn delete_app() -> () uses { Granted[DeleteApp], Apps } {
+  granted <- Granted[DeleteApp]
+  apps <- Apps
+  apps.delete(granted.action().app.id)
+}
+
+# The controllers
+
+type NoInput() derive Decode, Shaped
+
+type AppPath(id: String) derive Decode, Shaped
+
+type Pong(ok: Bool) derive Encode
+
+fn ping(input: NoInput) -> Pong {
+  _ = input
+  Pong(ok: True)
+}
+
+fn remove(input: AppPath) -> () fails HttpError uses { Credential, Authenticator[User], Apps } {
+  {
+    with LoggedIn() {
+      apps <- Apps
+      with Authorized(DeleteApp(app: apps.find(input.id)), owner_only) { delete_app() }
+    }
+  } escape {
+    Unauthenticated -> fail HttpError(status: 401, title: "log in")
+    Forbidden(..)   -> fail HttpError(status: 403, title: "forbidden")
+  }
+}
+
+fn api() -> Api[{ Credential, Authenticator[User], Apps }] {
+  Quince.new()
+    |> Quince.get("/ping", ping)
+    |> Quince.delete("/apps/:id", remove)
+}
+
+# Stand-ins, so that the example runs alone. A real service has a database behind Apps, and
+# `Funya.Session.Sessions[User]` as the Authenticator.
+
+handler DemoApps: Apps {
+  fn find(id) { App(id:, owner: "alice") }
+
+  fn delete(_) { () }
+}
+
+## NOT SAFE outside this example: anyone can guess these tokens.
+handler DemoTokens: Authenticator[User] {
+  fn authenticate(token) {
+    Redacted.reveal(token) match {
+      "alice-token" -> Some(User(name: "alice"))
+      "bob-token"   -> Some(User(name: "bob"))
+      _             -> None
+    }
+  }
+}
+
+@entry(Http.serve)
+pub fn app(request: Request) -> Response {
+  with DemoApps, DemoTokens, BearerToken(request) { Quince.handle(api(), request) }
+}

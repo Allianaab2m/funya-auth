@@ -1,0 +1,12 @@
+[pome]
+name = "github.com/Allianaab2m/funya-auth/examples/quince"
+version = "0.1.0"
+emela = "0.29.3"
+
+[dependencies]
+"github.com/Allianaab2m/funya-auth" = "v0.1.0"
+"github.com/emela-lang/quince" = "v0.7.1"
+"github.com/emela-lang/x/redacted" = "v0.6.1"
+
+[replace]
+"github.com/Allianaab2m/funya-auth" = { path = "../.." }
