@@ -1,6 +1,6 @@
 [pome]
 name = "github.com/Allianaab2m/funya-auth"
-version = "0.1.0"
+version = "0.1.1"
 emela = "0.30.0"
 module = "Funya"
 license = "MIT"

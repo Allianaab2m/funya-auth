@@ -11,7 +11,7 @@ Authentication and authorization for [Emela](https://emela.dev), as effects. Cod
 
 ```toml
 [dependencies]
-"github.com/Allianaab2m/funya-auth" = "v0.1.0" # x-release-please-version
+"github.com/Allianaab2m/funya-auth" = "v0.1.1" # x-release-please-version
 ```
 
 The root module is `Funya`. Needs Emela 0.30 or later.
