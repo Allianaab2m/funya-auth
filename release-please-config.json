@@ -5,6 +5,7 @@
       "release-type": "simple",
       "package-name": "funya-auth",
       "include-v-in-tag": true,
+      "include-component-in-tag": false,
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true,
       "extra-files": [
