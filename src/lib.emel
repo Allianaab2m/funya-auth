@@ -45,62 +45,58 @@ pub enum Decision {
   derive Eq, Show
 
 ## Opens Identity for the caller, or fails.
-pub handler LoggedIn[U](user: U): Identity[U] {
-  init {
-    credential <- Credential
-    authenticator <- Authenticator[U]
-    token = credential.token() |> Option.or_fail(Unauthenticated)
-    Self(user: authenticator.authenticate(token) |> Option.or_fail(Unauthenticated))
+pub dyn handler LoggedIn[U]() -> Identity[U] fails Unauthenticated {
+  credential <- Credential
+  authenticator <- Authenticator[U]
+  token = credential.token() |> Option.or_fail(Unauthenticated)
+  user = authenticator.authenticate(token) |> Option.or_fail(Unauthenticated)
+  provide {
+    fn user() { user }
   }
-
-  fn user() { self.user }
 }
 
 ## Opens Identity for a caller that may be anonymous. A token that is not valid counts as none.
-pub handler Visitor[U](user: Option[U]): Identity[Option[U]] {
-  init {
-    credential <- Credential
-    authenticator <- Authenticator[U]
-    Self(user: credential.token() |> Option.and_then(|token| authenticator.authenticate(token)))
+pub dyn handler Visitor[U]() -> Identity[Option[U]] {
+  credential <- Credential
+  authenticator <- Authenticator[U]
+  user = credential.token() |> Option.and_then(|token| authenticator.authenticate(token))
+  provide {
+    fn user() { user }
   }
-
-  fn user() { self.user }
 }
 
 ## Opens Granted if `policy` allows the current user to do `action`, or fails.
-pub handler Authorized[U, A](action: A, policy: fn(U, A) -> Decision): Granted[A] {
-  init(action: A, policy: fn(U, A) -> Decision) {
-    identity <- Identity[U]
-    policy(identity.user(), action) match {
-      Allow         -> Self(action:, policy:)
-      Deny(reason:) -> fail Forbidden(reason:)
+pub dyn handler Authorized[U, A](action: A, policy: fn(U, A) -> Decision) -> Granted[A]
+  fails Forbidden {
+  identity <- Identity[U]
+  policy(identity.user(), action) match {
+    Allow -> provide {
+      fn action() { action }
     }
+    Deny(reason:) -> fail Forbidden(reason:)
   }
-
-  fn action() { self.action }
 }
 
 ## Identity of a given user, for tests and jobs.
-pub handler ActingAs[U](user: U): Identity[U] {
-  init(user: U) { Self(user:) }
-
-  fn user() { self.user }
+pub dyn handler ActingAs[U](user: U) -> Identity[U] {
+  provide {
+    fn user() { user }
+  }
 }
 
 ## Granted without a check, for tests.
-pub handler AssumeGranted[A](action: A): Granted[A] {
-  init(action: A) { Self(action:) }
-
-  fn action() { self.action }
+pub dyn handler AssumeGranted[A](action: A) -> Granted[A] {
+  provide {
+    fn action() { action }
+  }
 }
 
 ## The token of `authorization: Bearer <token>`.
-pub handler BearerToken(value: Option[Redacted[String]]): Credential {
-  init(request: Request) {
-    Self(value: Request.header(request, "authorization") |> Option.and_then(bearer))
+pub dyn handler BearerToken(request: Request) -> Credential {
+  token = Request.header(request, "authorization") |> Option.and_then(bearer)
+  provide {
+    fn token() { token }
   }
-
-  fn token() { self.value }
 }
 
 fn bearer(value: String) -> Option[Redacted[String]] {

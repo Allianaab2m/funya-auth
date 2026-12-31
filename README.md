@@ -9,14 +9,12 @@ Authentication and authorization for [Emela](https://emela.dev), as effects. Cod
 
 ## Install
 
-Not released yet: there is no `v0.1.0` tag, and it needs Emela 0.30, which is not out either. Until then, build Emela from its main branch and use a checkout of this repository through `[replace]`.
-
 ```toml
 [dependencies]
 "github.com/Allianaab2m/funya-auth" = "v0.1.0" # x-release-please-version
 ```
 
-The root module is `Funya`.
+The root module is `Funya`. Needs Emela 0.30 or later.
 
 ## Usage
 
@@ -61,7 +59,7 @@ Without `Authorized`, `Granted[DeleteApp]` is left over, and without `LoggedIn`,
 | `Identity[Option[U]]` | `user() -> Option[U]` | `Visitor()`, which lets anonymous callers in |
 | `Granted[A]` | `action() -> A` | `Authorized(action, policy)`, which fails with `Forbidden(reason:)` |
 | `Credential` | `token() -> Option[Redacted[String]]` | `BearerToken(request)` |
-| `Authenticator[U]` | `authenticate(token) -> Option[U]` | `Session.Sessions[U]`, or your own |
+| `Authenticator[U]` | `authenticate(token) -> Option[U]` | `Session.Sessions[U]()`, or your own |
 
 A policy is a `fn(U, A) -> Decision`, and a `Decision` is `Allow` or `Deny(reason:)`. It cannot use effects: load what it needs first and put it in the action.
 
@@ -71,11 +69,11 @@ A policy is a `fn(U, A) -> Decision`, and a `Decision` is `Allow` or `Deny(reaso
 |---|---|
 | `start(user, ttl) -> Redacted[String]` | Starts a session and returns its token, 256 random bits in hex. Open `SystemRandom` for it |
 | `end(token)` | Ends the session |
-| `Sessions[U]` | The `Authenticator[U]` that looks sessions up |
+| `Sessions[U]()` | The `Authenticator[U]` that looks sessions up |
 | `SessionStore[U]` | `save`, `find` and `delete`. Implement it on your database. It gets the SHA-256 of a token, never the token |
-| `MemorySessions[U]` | A store in `State`, for tests |
+| `MemorySessions[U]()` | A store in `State`, for tests |
 
-Expired sessions are refused, but removing their rows is up to the store. Write the type argument of `Sessions[User]` when you open it.
+Expired sessions are refused, but removing their rows is up to the store. Write the type argument of `Sessions[User]()` when you open it.
 
 ## Testing
 

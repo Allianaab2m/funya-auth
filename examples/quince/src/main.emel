@@ -79,7 +79,7 @@ fn api() -> Api[{ Credential, Authenticator[User], Apps }] {
 }
 
 # Stand-ins, so that the example runs alone. A real service has a database behind Apps, and
-# `Funya.Session.Sessions[User]` as the Authenticator.
+# `Funya.Session.Sessions[User]()` as the Authenticator.
 
 handler DemoApps: Apps {
   fn find(id) { App(id:, owner: "alice") }

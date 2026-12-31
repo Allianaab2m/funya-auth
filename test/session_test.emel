@@ -13,14 +13,17 @@ import Session
 type User(name: String)
 
 ## Counts up from -1, so the first word is all ones.
-handler Counting: Random {
-  fn int() {
-    state <- State[Int]
-    state.update(|n| n + 1)
-    state.get() - 2
-  }
+dyn handler Counting() -> Random {
+  with state = State[Int] {
+    provide {
+      fn int() {
+        state.update(|n| n + 1)
+        state.get() - 2
+      }
 
-  fn float() { 0.0 }
+      fn float() { 0.0 }
+    }
+  }
 }
 
 fn at(ms: Int) -> Instant { Instant.from_unix_milliseconds(Int64.from_int(ms)) }
@@ -36,10 +39,10 @@ fn a_session_ends_at_its_expiry() {
     State(at(0)),
     TestClock,
     State(0),
-    Counting,
+    Counting(),
     State(Map.empty()),
-    MemorySessions[User],
-    Sessions[User],
+    MemorySessions[User](),
+    Sessions[User](),
   ) {
     token = Session.start(User(name: "alice"), Duration.seconds(Int64.from_int(10)))
     time <- State[Instant]
@@ -57,10 +60,10 @@ fn end_ends_only_that_session() {
     State(at(0)),
     TestClock,
     State(0),
-    Counting,
+    Counting(),
     State(Map.empty()),
-    MemorySessions[User],
-    Sessions[User],
+    MemorySessions[User](),
+    Sessions[User](),
   ) {
     ttl = Duration.seconds(Int64.from_int(10))
     alice = Session.start(User(name: "alice"), ttl)
@@ -74,7 +77,7 @@ fn end_ends_only_that_session() {
 
 @test
 fn the_store_gets_the_digest_and_not_the_token() {
-  with State(at(0)), TestClock, State(0), Counting, State(Map.empty()), MemorySessions[User] {
+  with State(at(0)), TestClock, State(0), Counting(), State(Map.empty()), MemorySessions[User]() {
     token = Session.start(User(name: "alice"), Duration.seconds(Int64.from_int(10)))
     text = Redacted.reveal(token)
     assert String.length(text) == 64

@@ -40,33 +40,30 @@ pub fn end[U](token: Redacted[String]) -> () uses { SessionStore[U] } {
 
 ## Authenticates with the sessions of `SessionStore[U]`. An expired session is not valid; removing
 ## its row is up to the store.
-pub handler Sessions[U]: Authenticator[U] {
-  fn authenticate(token) {
-    store <- SessionStore[U]
-    clock <- Clock
-    now = clock.now()
-    store.find(digest(token)) match {
-      Some(session) -> if now < session.expires_at { Some(session.user) } else { None }
-      None          -> None
+pub dyn handler Sessions[U]() -> Authenticator[U] {
+  with store = SessionStore[U], clock = Clock {
+    provide {
+      fn authenticate(token) {
+        now = clock.now()
+        store.find(digest(token)) match {
+          Some(session) -> if now < session.expires_at { Some(session.user) } else { None }
+          None          -> None
+        }
+      }
     }
   }
 }
 
 ## Keeps the sessions in `State`, for tests.
-pub handler MemorySessions[U]: SessionStore[U] {
-  fn save(digest, session) {
-    state <- State[Map[String, Session[U]]]
-    state.update(|m| Map.insert(m, digest, session))
-  }
+pub dyn handler MemorySessions[U]() -> SessionStore[U] {
+  with state = State[Map[String, Session[U]]] {
+    provide {
+      fn save(digest, session) { state.update(|m| Map.insert(m, digest, session)) }
 
-  fn find(digest) {
-    state <- State[Map[String, Session[U]]]
-    Map.get(state.get(), digest)
-  }
+      fn find(digest) { Map.get(state.get(), digest) }
 
-  fn delete(digest) {
-    state <- State[Map[String, Session[U]]]
-    state.update(|m| Map.remove(m, digest))
+      fn delete(digest) { state.update(|m| Map.remove(m, digest)) }
+    }
   }
 }
 

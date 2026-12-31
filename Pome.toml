@@ -1,8 +1,7 @@
 [pome]
 name = "github.com/Allianaab2m/funya-auth"
 version = "0.1.0"
-# Needs 0.30. Builds of the main branch count as 0.29.3 until it is released.
-emela = "0.29.3"
+emela = "0.30.0"
 module = "Funya"
 license = "MIT"
 
